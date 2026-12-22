@@ -54,13 +54,35 @@ export function ask(title, text, yes, no = 'رجوع') {
   });
 }
 
-// تصغير صورة الزبون قبل ما تتحفظ
-export async function shrink(file, max = 1100) {
+/* ---------- صور الشكل ---------- */
+// تصغير الصورة قبل ما تتحفظ أو تتبعت
+export async function shrink(file, max = 1280) {
   const url = URL.createObjectURL(file);
   try {
     const im = new Image(); im.src = url; await im.decode();
     const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    return { url: c.toDataURL('image/jpeg', .82), blob: await new Promise(r => c.toBlob(r, 'image/jpeg', .82)) };
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', .82);
   } finally { URL.revokeObjectURL(url); }
 }
+export const blobOf = url => new Blob([Uint8Array.from(atob(url.split(',')[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+
+// رقم على كل صورة، عشان «صورة ٣» عند الزبون تبقى هي هي «صورة ٣» عند المطبخ
+export async function stamp(url, no, name) {
+  const im = new Image(); im.src = url; await im.decode();
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = im.width; c.height = im.height; x.drawImage(im, 0, 0);
+  if (no) {
+    const s = Math.max(30, Math.min(c.width, c.height) * .085), pad = s * .5, t = 'صورة ' + no; x.direction = 'rtl'; x.font = `700 ${s}px Marhey, "Segoe UI", Tahoma, sans-serif`;
+    const w = x.measureText(t).width + pad * 2, h = s * 1.75, r = c.width - pad; x.fillStyle = '#d62e68'; x.beginPath(); x.roundRect(r - w, pad, w, h, h / 2); x.fill();
+    x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, r - w / 2, pad + h * .54);
+  }
+  return new File([await new Promise(r => c.toBlob(r, 'image/jpeg', .86))], name, { type: 'image/jpeg' });
+}
+
+// الصور بتستنى على جهاز الزبون، عشان الموبايل ساعات بيقفل الصفحة وهو بيختار من المعرض أو بيبعت على واتساب
+const vault = (mode, f) => new Promise((ok, no) => {
+  const q = indexedDB.open('sohila', 1); q.onupgradeneeded = () => q.result.createObjectStore('pics'); q.onerror = () => no(q.error);
+  q.onsuccess = () => { const t = q.result.transaction('pics', mode), r = f(t.objectStore('pics')); t.oncomplete = () => { q.result.close(); ok(r.result); }; t.onerror = t.onabort = () => { q.result.close(); no(t.error); }; };
+});
+export const savePics = async x => { try { await vault('readwrite', s => s.put(x, 'now')); } catch { /* من غيرها الصور بتفضل في الذاكرة لحد ما الصفحة تتقفل */ } };
+export const loadPics = async () => { try { return await vault('readonly', s => s.get('now')) ?? {}; } catch { return {}; } };

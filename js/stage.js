@@ -60,7 +60,7 @@ export class Stage {
 
   // كل خطوة ليها زاوية: القطعة تطلع وقت اختيار الحشوة، والواجهة تقرب وقت الكتابة
   focus(step) {
-    const F = { size: [0, 1, 0, 0, 0], filling: [-.72, 1, 1, 0, .3], cover: [.18, .94, 0, .03, 0], deco: [-.12, .92, 0, .1, 0], text: [0, .74, 0, .02, 0], all: [-.2, 1, 0, 0, 0] }[step] ?? [0, 1, 0, 0, 0];
+    const F = { size: [0, 1, 0, 0, 0], filling: [-.72, 1, 1, 0, .3], cover: [.18, .94, 0, .03, 0], shape: [-.12, 1, 0, 0, 0], text: [0, .74, 0, .02, 0], all: [-.2, 1, 0, 0, 0] }[step] ?? [0, 1, 0, 0, 0];
     this.yaw.t = Math.round(this.yaw.v / TAU) * TAU + F[0]; this.zoom.t = F[1]; this.cake.open.t = F[2]; this.lift.t = F[3]; this.pan.t = F[4]; this.wake();
   }
 

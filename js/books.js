@@ -1,5 +1,5 @@
 // الحسابات: كل المعادلات في مكان واحد ومن غير أي رسم، عشان تتراجع وتتجرب لوحدها.
-import { byId, totals, lineOf, BISCUIT } from './menu.js';
+import { byId, totals, lineOf, waits, BISCUIT } from './menu.js';
 
 export const sum = (a, f = x => x) => a.reduce((s, x) => s + (f(x) || 0), 0);
 const round = (n, to) => Math.ceil(n / to) * to;
@@ -10,14 +10,16 @@ export function bill(m, o) {
   return { open: t.open, goods: t.known, total, paid, left: Math.max(0, total - paid), dep: Math.min(total, round(total * m.settings.depositPct / 100, 5)) };
 }
 export const active = o => o.status !== 'cancelled' && o.status !== 'done';
+export const lack = (m, o) => o.items.filter(i => waits(i) ? !i.prices?.some(p => p != null) : lineOf(m, i).price == null).length; // حاجات لسه من غير سعر. الصور يكفيها سعر واحدة منهم
 
 /* ---------- تكلفة الأصناف من الوصفات ---------- */
 export const small = u => u === 'كيلو' ? 'جرام' : u === 'لتر' ? 'مللي' : u;    // الوصفات بتتكتب بالجرام والمللي
 const per = u => u === 'كيلو' || u === 'لتر' ? 1000 : 1;
-export function recipeCost(r, ing) { // تكلفة الوحدة الواحدة من الوصفة
+export function recipeCost(r, ing) { // تكلفة الوحدة الواحدة من الوصفة: المكونات، وفوقيها التغليف
   let c = 0, missing = 0;
   for (const l of r.lines ?? []) { const g = ing[l.ing]; if (!g || g.price == null || !l.q) { missing++; continue; } c += l.q / per(g.unit) * g.price; }
-  return { cost: c / (r.makes || 1) + (r.extra || 0), missing };
+  const food = c / (r.makes || 1), pack = sum(r.packs ?? [], p => p.price / (p.per || 1)) + (r.extra || 0); // per: علبة بتشيل ٦ قطع يبقى تمنها على ٦. و extra من الوصفات القديمة
+  return { cost: food + pack, food, pack, missing };
 }
 export const recipeOf = (recipes, key) => Object.values(recipes).find(r => r.for === key);
 export function itemCost(m, d, i) { // null لو مفيش وصفة تكفي
@@ -35,6 +37,9 @@ const KIND = { cake: 'تورت', eid: 'نواعم العيد', box: 'نواعم 
 export function month(m, d, mon) {
   const orders = Object.values(d.orders), mine = orders.filter(o => o.date?.startsWith(mon)), done = mine.filter(o => o.status === 'done');
   const sales = sum(done, o => bill(m, o).total), exp = Object.values(d.expenses).filter(e => e.date?.startsWith(mon)), spent = sum(exp, e => e.amt), fixed = sum(Object.values(d.fixed), f => f.amt);
+  // الهدر عمره ما بيدخل المبيعات. ولو خاماته متسجلة في المصاريف (inn) بيبان بس من غير ما يتخصم مرتين
+  const lost = Object.values(d.waste ?? {}).filter(w => w.date?.startsWith(mon)), waste = sum(lost, w => w.amt), cut = sum(lost, w => w.inn ? 0 : w.amt), gone = {};
+  for (const w of lost) gone[w.name] = (gone[w.name] || 0) + w.amt;
   const kinds = {};
   for (const o of done) {
     const b = bill(m, o), k = b.goods ? (b.total - (o.fee || 0)) / b.goods : 0; // الخصم بيتوزع على الأصناف بنسبتها
@@ -43,7 +48,7 @@ export function month(m, d, mon) {
   }
   const cats = {}; for (const e of exp) cats[e.cat] = (cats[e.cat] || 0) + e.amt;
   const coming = mine.filter(o => o.status === 'confirmed' || o.status === 'ready');
-  return { sales, count: done.length, spent, fixed, net: sales - spent - fixed, cover: sales - spent, coming: sum(coming, o => bill(m, o).total), comingCount: coming.length, kinds: rank(kinds), cats: rank(cats) };
+  return { sales, count: done.length, spent, fixed, waste, cut, gone: rank(gone), net: sales - spent - cut - fixed, cover: sales - spent - cut, coming: sum(coming, o => bill(m, o).total), comingCount: coming.length, kinds: rank(kinds), cats: rank(cats) };
 }
 const rank = o => Object.entries(o).filter(([, v]) => v > .5).sort((a, b) => b[1] - a[1]);
 

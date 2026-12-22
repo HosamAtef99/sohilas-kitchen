@@ -44,7 +44,7 @@ export const MENU = {
   ],
   sweets: [
     { id: 'cinnamon', name: 'سينابون', price: null, unit: 'قطعة', on: true },
-    { id: 'tiramisu', name: 'تيراميسو', price: null, unit: 'علبة', on: true },
+    { id: 'tiramisu', name: 'تيراميسو', price: null, unit: 'كب', on: true },
   ],
   settings: {
     lead: { cake: 7, eid: 2, sweet: 1 },
@@ -78,6 +78,8 @@ export const COLORS = [
   { id: 'choco', name: 'شوكولاتة', hex: '#5a3527' },
 ];
 
+// الزينة ما بقتش اختيار، الزبون بيبعت صورة الشكل. LOOK شكل المجسم في العرض بس، والأسماء دي للأوردرات القديمة
+export const LOOK = ['drip', 'kisses', 'heart', 'pearls'];
 export const DECOS = [
   { id: 'drip', name: 'صوص سايح' },
   { id: 'kisses', name: 'وردات كريمة' },
@@ -89,7 +91,7 @@ export const DECOS = [
   { id: 'bow', name: 'فيونكة' },
 ];
 
-export const NEW_CAKE = { k: 'cake', size: 's6', filling: 'lotus', opt: '', cover: 'cream', color: 'pink', accent: 'aqua', deco: ['drip', 'kisses', 'heart', 'pearls'], text: '', note: '', price: null };
+export const NEW_CAKE = { k: 'cake', size: 's6', filling: 'lotus', opt: '', cover: 'cream', color: 'pink', accent: 'aqua', like: true, ask: true, text: '', note: '', price: null };
 
 export const byId = (list, id) => list.find(x => x.id === id);
 
@@ -98,6 +100,7 @@ const nf = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 3 });
 const nf0 = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 0 });
 export const num = n => nf.format(n);
 export const egp = n => nf0.format(Math.round(n)) + '\u00a0ج';
+export const cash = n => Math.abs(n) < 100 ? nf.format(Math.round(n * 100) / 100) + '\u00a0ج' : egp(n); // تكلفة الكب ١٦٫٥ مش ١٧
 export const ar = s => String(s).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]); // أرقام عربي جوه نص
 export const en = s => String(s ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.').replace(/٬/g, '');
 export const toNum = s => { const n = parseFloat(en(s).replace(/[^\d.\-]/g, '')); return Number.isFinite(n) ? n : null; };
@@ -124,12 +127,22 @@ export const dRel = s => ({ '-1': 'امبارح', 0: 'النهارده', 1: 'ب�
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/* ---------- صور الشكل ---------- */
+export const MAX_PICS = 8;
+export const quote = i => i.k === 'cake' && !!i.ask && i.pics > 1; // نفس التورتة بكذا شكل، وكل صورة بسعر
+export const waits = i => quote(i) && i.pick == null;             // لسه ما اختارش صورة
+export const numberPics = items => { let n = 0; for (const i of items) if (i.k === 'cake') { if (i.pics) { i.at = n; n += i.pics; } else delete i.at; } return items; }; // ترقيم واحد للأوردر كله
+export const picNo = (i, x) => num((i.at || 0) + x + 1);
+export const picsOf = n => n === 1 ? 'صورة واحدة' : n === 2 ? 'صورتين' : `${num(n)} ${n > 10 ? 'صورة' : 'صور'}`;
+const span = i => !i.at ? '' : i.pics === 1 ? ` رقم ${picNo(i, 0)}` : i.pics === 2 ? ` ${picNo(i, 0)} و${picNo(i, 1)}` : ` من ${picNo(i, 0)} لـ ${picNo(i, i.pics - 1)}`;
+export const picCount = items => items.reduce((s, i) => s + (i.k === 'cake' && i.pics || 0), 0);
+
 /* ---------- حسابات الأوردر ---------- */
 export const sizeOf = (m, id) => byId(m.sizes, id) ?? m.sizes[3];
 export const kgOf = (m, items) => items.reduce((s, i) => s + (i.k === 'eid' ? i.kg : i.k === 'box' ? (byId(m.boxes, i.id)?.kg ?? 0) * i.n : 0), 0);
-export const cakesOf = items => items.filter(i => i.k === 'cake').length;
+export const cakesOf = items => items.filter(i => i.k === 'cake').length; // التورت استلام بس، من غير توصيل
 export function lineOf(m, i) { // {name, qty, price}
-  if (i.k === 'cake') return { name: 'تورتة ' + ar(sizeOf(m, i.size).label), qty: '', price: i.price ?? null };
+  if (i.k === 'cake') return { name: 'تورتة ' + ar(sizeOf(m, i.size).label), qty: quote(i) && i.pick != null ? 'زي صورة ' + picNo(i, i.pick) : '', price: i.price ?? null };
   if (i.k === 'eid') { const p = byId(m.eid, i.id); return { name: p?.name ?? i.name ?? i.id, qty: kilo(i.kg), price: i.price ?? (p?.price != null ? Math.round(p.price * i.kg) : null) }; } // لأقرب جنيه
   if (i.k === 'box') { const p = byId(m.boxes, i.id); return { name: `${p?.name ?? 'علبة'} ${kilo(p?.kg ?? 1)}`, qty: '× ' + num(i.n), price: i.price ?? (p?.price != null ? p.price * i.n : null) }; }
   if (i.k === 'sweet') { const p = byId(m.sweets, i.id); return { name: p?.name ?? i.name ?? i.id, qty: `${num(i.n)} ${p?.unit ?? ''}`, price: i.price ?? (p?.price != null ? p.price * i.n : null) }; }
@@ -144,10 +157,11 @@ export const fillName = (m, i) => (byId(m.fillings, i.filling)?.name ?? '') + (i
 export const colorName = id => byId(COLORS, id)?.name ?? id;
 export function cakeLines(m, i) {
   return [
-    ['الحشوة', fillName(m, i)],
+    ['الحشوة', fillName(m, i) || 'لسه'],
     ['التغطية', byId(COVERS, i.cover)?.name],
-    ['الألوان', `${colorName(i.color)} مع ${colorName(i.accent)}`],
-    ['التزيين', i.deco.map(d => byId(DECOS, d)?.name).filter(Boolean).join('، ') || 'سادة'],
+    ['الألوان', i.like && i.pics ? 'زي الصورة' : `${colorName(i.color)} مع ${colorName(i.accent)}`],
+    i.pics ? ['الصور', picsOf(i.pics) + span(i) + (!quote(i) ? i.pics > 1 ? ' لنفس التورتة' : '' : i.pick == null ? '، ومطلوب سعر كل صورة' : `، والاختيار صورة ${picNo(i, i.pick)}`)] : null,
+    i.deco?.length ? ['التزيين', i.deco.map(d => byId(DECOS, d)?.name).filter(Boolean).join('، ')] : null,
     i.text ? ['الكتابة', i.text] : null,
     i.note ? ['ملاحظات', i.note] : null,
   ].filter(Boolean);

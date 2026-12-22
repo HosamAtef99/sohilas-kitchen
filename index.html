@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Sohila's Kitchen</title>
-<meta name="claude:search" content="Interactive ordering page and back office for a small home-style bakery, in Egyptian Arabic. Customers build a 3D cake by size, filling, icing, colours and writing, or fill a box of Eid cookies on a kitchen scale, then pick a day and send the order on WhatsApp. The owner tracks orders, deposits, expenses, profit and the Eid cookie shopping list. Also: cake configurator, bakery order manager, kahk pre-order.">
+<meta name="claude:search" content="Interactive ordering page and back office for a small home-style bakery, in Egyptian Arabic. Customers build a 3D cake by size, filling, icing, colours and writing, attach photos of several designs to get a price for each, or fill a box of Eid cookies on a kitchen scale, then pick a day and send the order on WhatsApp. The owner opens the order from its link, prices it, and tracks deposits, expenses, waste, profit and the Eid cookie shopping list. Also: cake configurator, bakery order manager, kahk pre-order.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="صمم تورتتك على ذوقك، املا علبة نواعم العيد، واطلب على واتساب.">
 <!-- اللي بيظهر لما اللينك يتبعت على واتساب أو فيسبوك -->
@@ -20,6 +20,19 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marhey:wght@500;700&family=Readex+Pro:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="css/app.css">
+<script>
+// بعد أي تحديث المتصفح ممكن يخلط ملفات قديمة بجديدة كام دقيقة والصفحة ما تفتحش: بنجيب الكل من جديد مرة واحدة
+window.mend = function () {
+  try { if (Date.now() - (+sessionStorage.mended || 0) < 6e5) return false; sessionStorage.mended = Date.now(); } catch (e) { return false; }
+  var all = ['css/app.css', 'js/app.js', 'js/admin.js', 'js/books.js', 'js/demo.js'];
+  document.querySelectorAll('link[rel=modulepreload]').forEach(function (l) { all.push(l.href); });
+  Promise.all(all.map(function (u) { return fetch(u, { cache: 'reload' }); })).then(function () { location.reload(); }, function () {});
+  return true;
+};
+addEventListener('error', function (e) { if (!window.started && e.message) mend(); });
+// لينك أوردر أو لوحة: ملفاتها تبدأ تحميل مع الصفحة
+if (/^#(o-|orders|money|season|menu)/.test(location.hash)) ['js/admin.js', 'js/books.js'].forEach(function (u) { var l = document.createElement('link'); l.rel = 'modulepreload'; l.href = u; document.head.append(l); });
+</script>
 <!-- كل ملفات الصفحة تتحمل مع بعض بدل ما كل ملف يستنى اللي قبله -->
 <link rel="modulepreload" href="js/store.js">
 <link rel="modulepreload" href="js/ui.js">
@@ -27,6 +40,7 @@
 <link rel="modulepreload" href="js/menu.js">
 <link rel="modulepreload" href="js/art.js">
 <link rel="modulepreload" href="js/message.js">
+<link rel="modulepreload" href="js/link.js">
 <link rel="modulepreload" href="js/stage.js">
 <link rel="modulepreload" href="js/kit.js">
 <link rel="modulepreload" href="js/cake.js">
@@ -48,6 +62,7 @@
     <div class="backdrop" id="backdrop" aria-hidden="true"></div>
     <img class="poster" id="poster" src="img/hero-cake.webp" alt="">
     <canvas id="scene" tabindex="0" role="img" aria-label="مجسم للأوردر، اسحب عشان تلفه"></canvas>
+    <div class="pinned" id="pinned" aria-hidden="true"></div>
     <output class="tag" id="tag" hidden></output>
     <button class="lucky" id="lucky" data-act="lucky">فاجئني</button>
     <div class="own" id="own" hidden><button class="to-admin" id="to-admin" data-act="admin">لوحة الإدارة</button><claude-share></claude-share></div>

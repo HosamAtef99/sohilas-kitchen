@@ -5,10 +5,10 @@ import { MENU, kgOf, cakesOf } from './menu.js';
 const KEY = 'sohila:v1:', mem = {};
 export const local = {
   get(k, d = null) { try { const v = localStorage.getItem(KEY + k); return v == null ? (mem[k] ?? d) : JSON.parse(v); } catch { return mem[k] ?? d; } },
-  set(k, v) { mem[k] = v; try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* التخزين مقفول: الذاكرة تكفي للجلسة */ } },
+  set(k, v) { mem[k] = v; try { localStorage.setItem(KEY + k, JSON.stringify(v)); return true; } catch { return false; } }, // false: التخزين مقفول أو مليان، والذاكرة بتكفي للجلسة بس
 };
 
-const PRIVATE = ['orders', 'expenses', 'fixed', 'ingredients', 'recipes', 'bought'];
+const PRIVATE = ['orders', 'expenses', 'waste', 'fixed', 'ingredients', 'recipes', 'bought'];
 const blank = () => Object.fromEntries(PRIVATE.map(c => [c, {}]));
 const subs = new Set();
 let db = null, frame = 0, live = blank(), days = {}, menuDoc = null;
@@ -21,7 +21,7 @@ export const store = {
   menu: structuredClone(MENU),
   get data() { return this.demo ?? live; },
   get days() { return days; },
-  list(c) { return Object.entries(this.data[c]).map(([id, v]) => ({ ...v, id })); },
+  list(c) { return Object.entries(this.data[c] ?? {}).map(([id, v]) => ({ ...v, id })); },
   on(f) { subs.add(f); return () => subs.delete(f); },
 };
 const tell = what => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => subs.forEach(f => f(what))); };
@@ -55,12 +55,15 @@ function applyMenu(saved) {
   store.menu = m;
 }
 
-function goLocal() {
-  store.mode = 'local'; store.loaded = true; live = { ...blank(), ...local.get('data', {}) }; days = local.get('days', {}); menuDoc = local.get('menu'); applyMenu(menuDoc); tell('all');
-}
+// كل لينك من واتساب بيفتح تاب جديد: بنقرا اللي متسجل على الجهاز قبل أي كتابة، عشان تاب قديم ما يمسحش أوردر جديد
+const reread = () => { live = { ...blank(), ...local.get('data', {}) }; days = local.get('days', {}); };
+function goLocal() { store.mode = 'local'; store.loaded = true; reread(); menuDoc = local.get('menu'); applyMenu(menuDoc); tell('all'); }
+const again = () => { if (store.mode === 'local' && !window.claude?.use) { store.admin = !!local.get('desk'); goLocal(); } };
+if (globalThis.addEventListener) { addEventListener('storage', e => { if (e.key?.startsWith(KEY) && !e.key.endsWith(':shop')) again(); }); addEventListener('pageshow', e => { if (e.persisted) again(); }); }
+const onDevice = (k, v) => { if (!local.set(k, v)) throw new Error('storage'); };
 
 // لو الصفحة مرفوعة على موقع عادي: اللوحة بتشتغل ببيانات الجهاز نفسه، وزرارها يظهر بس على الجهاز اللي فتح لينك اللوحة
-export function openDesk() { if (window.claude?.use || store.admin) return; local.set('desk', 1); store.admin = true; tell('all'); }
+export function openDesk() { if (window.claude?.use || store.admin) return; local.set('desk', 1); store.admin = true; navigator.storage?.persist?.().catch(() => {}); tell('all'); } // persist: المتصفح ما يمسحش البيانات لو المساحة قلت
 
 export async function connect() {
   const use = window.claude?.use;
@@ -93,21 +96,21 @@ const without = (o, id) => { const { [id]: _, ...rest } = o; return rest; };
 export async function put(c, id, v, real = false) { // real: يتسجل فعلاً حتى لو البيانات التجريبية مفتوحة
   const body = clean(without(v, 'id'));
   if (store.demo && !real) { store.demo[c] = { ...store.demo[c], [id]: body }; tell(c); return; }
+  if (store.mode !== 'db') { reread(); const next = { ...live, [c]: { ...live[c], [id]: body } }; onDevice('data', next); live = next; tell(c); return c === 'orders' ? syncDays() : undefined; }
   const was = live[c][id]; live[c] = { ...live[c], [id]: body }; tell(c);
-  if (store.mode !== 'db') local.set('data', live);
-  else try { await write(`${c}/${id}`, () => db.doc(`${c}/${id}`).set(body)); } catch (e) { if (live[c][id] === body) { live[c] = was ? { ...live[c], [id]: was } : without(live[c], id); tell(c); } throw e; }
+  try { await write(`${c}/${id}`, () => db.doc(`${c}/${id}`).set(body)); } catch (e) { if (live[c][id] === body) { live[c] = was ? { ...live[c], [id]: was } : without(live[c], id); tell(c); } throw e; }
   if (c === 'orders') await syncDays();
 }
 export async function del(c, id) {
   if (store.demo) { store.demo[c] = without(store.demo[c], id); tell(c); return; }
+  if (store.mode !== 'db') { reread(); const next = { ...live, [c]: without(live[c], id) }; onDevice('data', next); live = next; tell(c); return c === 'orders' ? syncDays() : undefined; }
   const was = live[c][id]; live[c] = without(live[c], id); tell(c);
-  if (store.mode !== 'db') local.set('data', live);
-  else try { await write(`${c}/${id}`, () => db.doc(`${c}/${id}`).delete()); } catch (e) { if (was && !live[c][id]) { live[c] = { ...live[c], [id]: was }; tell(c); } throw e; }
+  try { await write(`${c}/${id}`, () => db.doc(`${c}/${id}`).delete()); } catch (e) { if (was && !live[c][id]) { live[c] = { ...live[c], [id]: was }; tell(c); } throw e; }
   if (c === 'orders') await syncDays();
 }
 export async function saveMenu(m) {
   const was = menuDoc, mine = menuDoc = clean(changes(m)); applyMenu(mine); tell('menu');
-  if (store.mode !== 'db') return local.set('menu', mine);
+  if (store.mode !== 'db') return onDevice('menu', mine);
   try { await write('config/menu', () => db.doc('config/menu').set(mine)); } catch (e) { if (menuDoc === mine) { menuDoc = was; applyMenu(was); tell('menu'); } throw e; }
 }
 
@@ -127,8 +130,9 @@ async function syncDays() {
   }
 }
 export async function setDay(d, v) {
+  if (store.mode !== 'db') days = local.get('days', {});
   const was = days[d], body = clean({ cakes: 0, kg: 0, closed: false, ...was, ...v }); days = { ...days, [d]: body }; tell('days');
-  if (store.mode !== 'db') return local.set('days', days);
+  if (store.mode !== 'db') return onDevice('days', days);
   try { await write('days/' + d, () => db.doc('days/' + d).set(body)); } catch (e) { if (days[d] === body) { days = was ? { ...days, [d]: was } : without(days, d); tell('days'); } throw e; }
 }
 
